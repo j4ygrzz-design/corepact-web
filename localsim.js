@@ -88,35 +88,57 @@
   }
 
   // --- bot players (logic from client/mock-server/bots.js, without the time limit) ---
+  // Sensible defender bot: weighted mix of every slot tower, Beacon next to its own towers, Mine placed ON a path (<=4 active, 4 s cooldown).
+  function botDefenderIntent(stats, st, nextSeq) {
+    const TW = Object.keys(stats.towers), paths = stats.map.paths;
+    const slot = st.placed.filter((t) => stats.towers[t.type].placement !== 'path');
+    if (st.placed.length && Math.random() < 0.3) {
+      const up = slot.filter((t) => t.type !== 'mine'); if (up.length) return { kind: 'upgrade_tower', tower_id: up[Math.floor(Math.random() * up.length)].id };
+    }
+    const now = Date.now();
+    if (TW.includes('mine') && st.placed.filter((t) => t.type === 'mine' && now - t.at < 25000).length < 4 && now > st.mineCd && Math.random() < 0.22) {
+      const p = paths[Math.floor(Math.random() * paths.length)].points, i = 1 + Math.floor(Math.random() * (p.length - 2)), k = 0.15 + Math.random() * 0.7;
+      const a = p[i], b = p[i + 1] || p[i];
+      return { kind: 'place_tower', tower_type: 'mine', tier: 1 + Math.floor(Math.random() * 2), x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, _mine: true };
+    }
+    if (TW.includes('support') && slot.length >= 2 && !st.placed.some((t) => t.type === 'support') && Math.random() < 0.5) {
+      const t = slot[Math.floor(Math.random() * slot.length)], a = Math.random() * Math.PI * 2;
+      return { kind: 'place_tower', tower_type: 'support', x: t.x + Math.cos(a) * 110, y: t.y + Math.sin(a) * 110 };
+    }
+    const W = { gatling: 0.2, cannon: 0.12, frost: 0.1, rail: 0.12, flak: 0.08, tesla: 0.2, mortar: 0.18 };
+    let r = Math.random() * TW.reduce((s, k) => s + (W[k] || 0), 0), type = TW[0];
+    for (const k of TW) { r -= W[k] || 0; if (r <= 0) { type = k; break; } }
+    const p = paths[Math.floor(Math.random() * paths.length)].points, pt = p[1 + Math.floor(Math.random() * (p.length - 2))];
+    const off = type === 'mortar' ? 220 : 160, ang = Math.random() * Math.PI * 2, rr = (type === 'mortar' ? 120 : 70) + Math.random() * off;
+    return { kind: 'place_tower', tower_type: type, x: pt[0] + Math.cos(ang) * rr, y: pt[1] + Math.sin(ang) * rr };
+  }
+  
   function startBots() {
     var n = parseInt(Q.get('bots') || '3', 10); if (!(n > 0)) return;
     for (var i = 0; i < n; i++) (function (i) {
       var ws = new SimSocket('wss://' + SIM_HOST + '/ws');
       var role = i % 3 === 2 ? 'defender' : 'attacker';
-      var stats = null, seq = 0, towerIds = [];
+      var stats = null, seq = 0, st = { placed: [], mineCd: 0 }, pend = {};
       ws.onopen = function () { ws.send(JSON.stringify({ t: 'hello', v: 1, name: 'bot' + (i + 1) })); };
       ws.onmessage = function (ev) {
         var m = JSON.parse(ev.data);
         if (m.t === 'welcome') { stats = m.stats; ws.send(JSON.stringify({ t: 'join', role: role })); ws.send(JSON.stringify({ t: 'view', x: 0, y: 0, w: 1, h: 1 })); }
-        if (m.t === 'intent_result' && m.ok && m.kind === 'place_tower') towerIds.push(m.id);
+        if (m.t === 'intent_result' && m.ok && m.kind === 'place_tower' && pend[m.seq]) { var pd = pend[m.seq]; st.placed.push({ id: m.id, type: pd.tower_type, x: pd.x, y: pd.y, at: Date.now() }); if (pd._mine) st.mineCd = Date.now() + 4200; }
       };
       setInterval(function () {
         if (!stats || ws.readyState !== 1) return;
         if (role === 'attacker') {
           var ut = Object.keys(stats.units), paths = stats.map.paths;
           ws.send(JSON.stringify({ t: 'intent', seq: ++seq, kind: 'send_wave', unit_type: ut[Math.floor(Math.random() * ut.length)], path_id: paths[Math.floor(Math.random() * paths.length)].id, count: 5 }));
-        } else if (towerIds.length && Math.random() < 0.3) {
-          ws.send(JSON.stringify({ t: 'intent', seq: ++seq, kind: 'upgrade_tower', tower_id: towerIds[Math.floor(Math.random() * towerIds.length)] }));
         } else {
-          var p = stats.map.paths[Math.floor(Math.random() * stats.map.paths.length)].points;
-          var pt = p[1 + Math.floor(Math.random() * (p.length - 2))];
-          ws.send(JSON.stringify({ t: 'intent', seq: ++seq, kind: 'place_tower', tower_type: Object.keys(stats.towers)[Math.floor(Math.random() * Object.keys(stats.towers).length)], x: pt[0] + (Math.random() * 400 - 200), y: pt[1] + (Math.random() * 400 - 200) }));
+          var it = botDefenderIntent(stats, st), o = Object.assign({ t: 'intent', seq: ++seq }, it); delete o._mine; pend[seq] = it;
+          ws.send(JSON.stringify(o));
         }
       }, 1500 + i * 137);
     })(i);
   }
 
-  var STATS_JSON = "{\n  \"_comment\": \"PLACEHOLDER stats for the Corepact mock. Towers (+ drone/ram units) are GENERATED from shared/pve_balance.json by tools/gen_mock_stats.py (see its header for the tile->px / cost / hp conversion). Client and mock server both load this; repoint via client/data/config.json 'stats_path' or mock-server env STATS_FILE.\",\n  \"schema_version\": 0,\n  \"stats_version\": \"placeholder-0.2-5towers\",\n  \"round\": {\n    \"duration_sec\": 86400,\n    \"core_hp\": 1000000000\n  },\n  \"balance\": {\n    \"damage_norm_reference_attackers\": 5,\n    \"damage_norm_window_sec\": 60,\n    \"damage_mult_min\": 0.25,\n    \"damage_mult_max\": 4.0,\n    \"underdog_bonus_max\": 1.5,\n    \"underdog_applies_to\": \"income\"\n  },\n  \"economy\": {\n    \"defender_start_gold\": 400,\n    \"attacker_start_gold\": 300,\n    \"defender_income_per_sec\": 12,\n    \"attacker_income_per_sec\": 20,\n    \"defender_kill_bounty_ratio\": 0.2\n  },\n  \"map\": {\n    \"width\": 4096,\n    \"height\": 4096,\n    \"core\": {\n      \"x\": 2048,\n      \"y\": 2048,\n      \"radius\": 110\n    },\n    \"tower_min_dist_from_path\": 48,\n    \"tower_min_spacing\": 56,\n    \"paths\": [\n      {\n        \"id\": \"north\",\n        \"points\": [\n          [\n            2048,\n            0\n          ],\n          [\n            1700,\n            500\n          ],\n          [\n            2300,\n            1000\n          ],\n          [\n            1900,\n            1500\n          ],\n          [\n            2048,\n            1938\n          ]\n        ]\n      },\n      {\n        \"id\": \"east\",\n        \"points\": [\n          [\n            4096,\n            2048\n          ],\n          [\n            3600,\n            1700\n          ],\n          [\n            3100,\n            2300\n          ],\n          [\n            2600,\n            1950\n          ],\n          [\n            2158,\n            2048\n          ]\n        ]\n      },\n      {\n        \"id\": \"south\",\n        \"points\": [\n          [\n            2048,\n            4096\n          ],\n          [\n            2400,\n            3600\n          ],\n          [\n            1800,\n            3100\n          ],\n          [\n            2200,\n            2600\n          ],\n          [\n            2048,\n            2158\n          ]\n        ]\n      },\n      {\n        \"id\": \"west\",\n        \"points\": [\n          [\n            0,\n            2048\n          ],\n          [\n            500,\n            2400\n          ],\n          [\n            1000,\n            1800\n          ],\n          [\n            1500,\n            2200\n          ],\n          [\n            1938,\n            2048\n          ]\n        ]\n      }\n    ]\n  },\n  \"units\": {\n    \"grunt\": {\n      \"name\": \"Grunt\",\n      \"hp\": 120,\n      \"speed\": 70,\n      \"core_damage\": 1000,\n      \"cost\": 4,\n      \"size\": 14,\n      \"color\": \"#e0564a\",\n      \"layer\": \"ground\",\n      \"armor\": 0.0\n    },\n    \"runner\": {\n      \"name\": \"Runner\",\n      \"hp\": 60,\n      \"speed\": 140,\n      \"core_damage\": 500,\n      \"cost\": 3,\n      \"size\": 10,\n      \"color\": \"#f2c14e\",\n      \"layer\": \"ground\",\n      \"armor\": 0.0\n    },\n    \"brute\": {\n      \"name\": \"Brute\",\n      \"hp\": 900,\n      \"speed\": 40,\n      \"core_damage\": 8000,\n      \"cost\": 25,\n      \"size\": 22,\n      \"color\": \"#9b59b6\",\n      \"layer\": \"ground\",\n      \"armor\": 0.3\n    },\n    \"drone\": {\n      \"name\": \"Drone\",\n      \"hp\": 180,\n      \"speed\": 112,\n      \"core_damage\": 1500,\n      \"cost\": 8,\n      \"size\": 12,\n      \"color\": \"#5ad1e8\",\n      \"layer\": \"air\",\n      \"armor\": 0.0\n    },\n    \"ram\": {\n      \"name\": \"Siege Ram\",\n      \"hp\": 480,\n      \"speed\": 56,\n      \"core_damage\": 20000,\n      \"cost\": 20,\n      \"size\": 24,\n      \"color\": \"#e88a3a\",\n      \"layer\": \"ground\",\n      \"armor\": 0.2\n    }\n  },\n  \"towers\": {\n    \"gatling\": {\n      \"name\": \"Gatling\",\n      \"cost\": 62,\n      \"range\": 240,\n      \"range_add_per_level\": 0,\n      \"damage\": 10.0,\n      \"damage_by_level\": [\n        10.0,\n        25.0,\n        50.0\n      ],\n      \"fire_rate\": 4.0,\n      \"splash\": 0,\n      \"size\": 26,\n      \"color\": \"#ffc93d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        112,\n        200\n      ],\n      \"targets\": [\n        \"ground\",\n        \"air\"\n      ],\n      \"effects\": {}\n    },\n    \"cannon\": {\n      \"name\": \"Cannon\",\n      \"cost\": 75,\n      \"range\": 280,\n      \"range_add_per_level\": 0,\n      \"damage\": 37.5,\n      \"damage_by_level\": [\n        37.5,\n        93.75,\n        200.0\n      ],\n      \"fire_rate\": 0.8,\n      \"splash\": 96,\n      \"size\": 30,\n      \"color\": \"#ff7a3d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        125,\n        175\n      ],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"effects\": {\n        \"splash\": 96\n      }\n    },\n    \"frost\": {\n      \"name\": \"Frost Coil\",\n      \"cost\": 50,\n      \"range\": 200,\n      \"range_add_per_level\": 0,\n      \"damage\": 10.0,\n      \"damage_by_level\": [\n        10.0,\n        25.0,\n        50.0\n      ],\n      \"fire_rate\": 1.0,\n      \"splash\": 0,\n      \"size\": 26,\n      \"color\": \"#7be8ff\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        100,\n        225\n      ],\n      \"targets\": [\n        \"ground\",\n        \"air\"\n      ],\n      \"effects\": {\n        \"slow_frac_by_level\": [\n          0.3,\n          0.4,\n          0.5\n        ],\n        \"slow_duration_s\": 2.0\n      }\n    },\n    \"rail\": {\n      \"name\": \"Railgun\",\n      \"cost\": 88,\n      \"range\": 480,\n      \"range_add_per_level\": 0,\n      \"damage\": 180.0,\n      \"damage_by_level\": [\n        180.0,\n        440.0,\n        840.0\n      ],\n      \"fire_rate\": 0.25,\n      \"splash\": 0,\n      \"size\": 28,\n      \"color\": \"#ff3d9a\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        125,\n        162\n      ],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"effects\": {\n        \"armor_pierce\": true\n      }\n    },\n    \"flak\": {\n      \"name\": \"Flak\",\n      \"cost\": 62,\n      \"range\": 320,\n      \"range_add_per_level\": 0,\n      \"damage\": 30.0,\n      \"damage_by_level\": [\n        30.0,\n        70.0,\n        130.0\n      ],\n      \"fire_rate\": 2.0,\n      \"splash\": 64,\n      \"size\": 28,\n      \"color\": \"#a6ff3d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        112,\n        200\n      ],\n      \"targets\": [\n        \"air\"\n      ],\n      \"effects\": {\n        \"splash\": 64\n      }\n    }\n  },\n  \"limits\": {\n    \"max_wave_count\": 50,\n    \"max_towers_per_player\": 60\n  }\n}\n";
+  var STATS_JSON = "{\n  \"_comment\": \"PLACEHOLDER stats for the Corepact mock. Towers (+ drone/ram units) are GENERATED from shared/pve_balance.json by tools/gen_mock_stats.py (see its header for the tile->px / cost / hp conversion). Client and mock server both load this; repoint via client/data/config.json 'stats_path' or mock-server env STATS_FILE.\",\n  \"schema_version\": 0,\n  \"stats_version\": \"placeholder-0.3-9towers\",\n  \"round\": {\n    \"duration_sec\": 86400,\n    \"core_hp\": 1000000000\n  },\n  \"balance\": {\n    \"damage_norm_reference_attackers\": 5,\n    \"damage_norm_window_sec\": 60,\n    \"damage_mult_min\": 0.25,\n    \"damage_mult_max\": 4.0,\n    \"underdog_bonus_max\": 1.5,\n    \"underdog_applies_to\": \"income\"\n  },\n  \"economy\": {\n    \"defender_start_gold\": 400,\n    \"attacker_start_gold\": 300,\n    \"defender_income_per_sec\": 12,\n    \"attacker_income_per_sec\": 20,\n    \"defender_kill_bounty_ratio\": 0.2\n  },\n  \"map\": {\n    \"width\": 4096,\n    \"height\": 4096,\n    \"core\": {\n      \"x\": 2048,\n      \"y\": 2048,\n      \"radius\": 110\n    },\n    \"tower_min_dist_from_path\": 48,\n    \"tower_min_spacing\": 56,\n    \"paths\": [\n      {\n        \"id\": \"north\",\n        \"points\": [\n          [\n            2048,\n            0\n          ],\n          [\n            1700,\n            500\n          ],\n          [\n            2300,\n            1000\n          ],\n          [\n            1900,\n            1500\n          ],\n          [\n            2048,\n            1938\n          ]\n        ]\n      },\n      {\n        \"id\": \"east\",\n        \"points\": [\n          [\n            4096,\n            2048\n          ],\n          [\n            3600,\n            1700\n          ],\n          [\n            3100,\n            2300\n          ],\n          [\n            2600,\n            1950\n          ],\n          [\n            2158,\n            2048\n          ]\n        ]\n      },\n      {\n        \"id\": \"south\",\n        \"points\": [\n          [\n            2048,\n            4096\n          ],\n          [\n            2400,\n            3600\n          ],\n          [\n            1800,\n            3100\n          ],\n          [\n            2200,\n            2600\n          ],\n          [\n            2048,\n            2158\n          ]\n        ]\n      },\n      {\n        \"id\": \"west\",\n        \"points\": [\n          [\n            0,\n            2048\n          ],\n          [\n            500,\n            2400\n          ],\n          [\n            1000,\n            1800\n          ],\n          [\n            1500,\n            2200\n          ],\n          [\n            1938,\n            2048\n          ]\n        ]\n      }\n    ]\n  },\n  \"units\": {\n    \"grunt\": {\n      \"name\": \"Grunt\",\n      \"hp\": 120,\n      \"speed\": 70,\n      \"core_damage\": 1000,\n      \"cost\": 4,\n      \"size\": 14,\n      \"color\": \"#e0564a\",\n      \"layer\": \"ground\",\n      \"armor\": 0.0\n    },\n    \"runner\": {\n      \"name\": \"Runner\",\n      \"hp\": 60,\n      \"speed\": 140,\n      \"core_damage\": 500,\n      \"cost\": 3,\n      \"size\": 10,\n      \"color\": \"#f2c14e\",\n      \"layer\": \"ground\",\n      \"armor\": 0.0\n    },\n    \"brute\": {\n      \"name\": \"Brute\",\n      \"hp\": 900,\n      \"speed\": 40,\n      \"core_damage\": 8000,\n      \"cost\": 25,\n      \"size\": 22,\n      \"color\": \"#9b59b6\",\n      \"layer\": \"ground\",\n      \"armor\": 0.3\n    },\n    \"drone\": {\n      \"name\": \"Drone\",\n      \"hp\": 180,\n      \"speed\": 112,\n      \"core_damage\": 1500,\n      \"cost\": 8,\n      \"size\": 12,\n      \"color\": \"#5ad1e8\",\n      \"layer\": \"air\",\n      \"armor\": 0.0\n    },\n    \"ram\": {\n      \"name\": \"Siege Ram\",\n      \"hp\": 480,\n      \"speed\": 56,\n      \"core_damage\": 20000,\n      \"cost\": 20,\n      \"size\": 24,\n      \"color\": \"#e88a3a\",\n      \"layer\": \"ground\",\n      \"armor\": 0.2\n    }\n  },\n  \"towers\": {\n    \"gatling\": {\n      \"name\": \"Gatling\",\n      \"cost\": 62,\n      \"range\": 240,\n      \"range_add_per_level\": 0,\n      \"damage\": 10.0,\n      \"fire_rate\": 4.0,\n      \"splash\": 0,\n      \"size\": 26,\n      \"color\": \"#ffc93d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        112,\n        200\n      ],\n      \"targets\": [\n        \"ground\",\n        \"air\"\n      ],\n      \"targeting\": \"closest_to_core\",\n      \"effects\": {},\n      \"damage_by_level\": [\n        10.0,\n        25.0,\n        50.0\n      ]\n    },\n    \"cannon\": {\n      \"name\": \"Cannon\",\n      \"cost\": 75,\n      \"range\": 280,\n      \"range_add_per_level\": 0,\n      \"damage\": 37.5,\n      \"fire_rate\": 0.8,\n      \"splash\": 96,\n      \"size\": 30,\n      \"color\": \"#ff7a3d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        125,\n        175\n      ],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"targeting\": \"closest_to_core\",\n      \"effects\": {},\n      \"damage_by_level\": [\n        37.5,\n        93.75,\n        200.0\n      ]\n    },\n    \"frost\": {\n      \"name\": \"Frost Coil\",\n      \"cost\": 50,\n      \"range\": 200,\n      \"range_add_per_level\": 0,\n      \"damage\": 10.0,\n      \"fire_rate\": 1.0,\n      \"splash\": 0,\n      \"size\": 26,\n      \"color\": \"#7be8ff\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        100,\n        225\n      ],\n      \"targets\": [\n        \"ground\",\n        \"air\"\n      ],\n      \"targeting\": \"closest_to_core\",\n      \"effects\": {\n        \"slow_frac_by_level\": [\n          0.3,\n          0.4,\n          0.5\n        ],\n        \"slow_duration_s\": 2.0\n      },\n      \"damage_by_level\": [\n        10.0,\n        25.0,\n        50.0\n      ]\n    },\n    \"rail\": {\n      \"name\": \"Railgun\",\n      \"cost\": 88,\n      \"range\": 480,\n      \"range_add_per_level\": 0,\n      \"damage\": 180.0,\n      \"fire_rate\": 0.25,\n      \"splash\": 0,\n      \"size\": 28,\n      \"color\": \"#ff3d9a\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        125,\n        162\n      ],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"targeting\": \"strongest\",\n      \"effects\": {\n        \"armor_pierce\": true\n      },\n      \"damage_by_level\": [\n        180.0,\n        440.0,\n        840.0\n      ]\n    },\n    \"flak\": {\n      \"name\": \"Flak\",\n      \"cost\": 62,\n      \"range\": 320,\n      \"range_add_per_level\": 0,\n      \"damage\": 30.0,\n      \"fire_rate\": 2.0,\n      \"splash\": 64,\n      \"size\": 28,\n      \"color\": \"#a6ff3d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        112,\n        200\n      ],\n      \"targets\": [\n        \"air\"\n      ],\n      \"targeting\": \"closest_to_core\",\n      \"effects\": {},\n      \"damage_by_level\": [\n        30.0,\n        70.0,\n        130.0\n      ]\n    },\n    \"tesla\": {\n      \"name\": \"Tesla\",\n      \"cost\": 70,\n      \"range\": 256,\n      \"range_add_per_level\": 0,\n      \"damage\": 24.0,\n      \"fire_rate\": 1.0,\n      \"splash\": 0,\n      \"size\": 28,\n      \"color\": \"#b06bff\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        118,\n        188\n      ],\n      \"targets\": [\n        \"ground\",\n        \"air\"\n      ],\n      \"targeting\": \"closest_to_core\",\n      \"effects\": {\n        \"chain_jumps_by_level\": [\n          3,\n          3,\n          4\n        ],\n        \"chain_falloff\": 0.3,\n        \"chain_range\": 144\n      },\n      \"damage_by_level\": [\n        24.0,\n        58.0,\n        105.0\n      ]\n    },\n    \"mortar\": {\n      \"name\": \"Mortar\",\n      \"cost\": 80,\n      \"range\": 560,\n      \"range_add_per_level\": 0,\n      \"damage\": 55.0,\n      \"fire_rate\": 0.4,\n      \"splash\": 144,\n      \"size\": 30,\n      \"color\": \"#ff5a4d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        132,\n        162\n      ],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"targeting\": \"highest_density\",\n      \"effects\": {\n        \"min_range\": 240,\n        \"lobbed\": true\n      },\n      \"damage_by_level\": [\n        55.0,\n        137.5,\n        250.0\n      ]\n    },\n    \"support\": {\n      \"name\": \"Beacon\",\n      \"cost\": 50,\n      \"range\": 200,\n      \"range_add_per_level\": 80,\n      \"damage\": 0,\n      \"fire_rate\": 0.0,\n      \"splash\": 0,\n      \"size\": 26,\n      \"color\": \"#3dffa6\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        75,\n        100\n      ],\n      \"targets\": [],\n      \"targeting\": \"aura\",\n      \"effects\": {\n        \"buff_stat\": \"fire_rate\",\n        \"buff_frac_by_level\": [\n          0.15,\n          0.18,\n          0.2\n        ],\n        \"buff_radius_by_level\": [\n          200,\n          280,\n          360\n        ],\n        \"buffs_allied_towers\": true,\n        \"buff_excludes\": [\n          \"support\",\n          \"mine\"\n        ]\n      }\n    },\n    \"mine\": {\n      \"name\": \"Mine\",\n      \"cost\": 20,\n      \"range\": 40,\n      \"range_add_per_level\": 0,\n      \"damage\": 100,\n      \"fire_rate\": 0.0,\n      \"splash\": 64,\n      \"size\": 16,\n      \"color\": \"#e0e6ff\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"targeting\": \"trigger_first\",\n      \"effects\": {\n        \"consumable\": true,\n        \"splash_frac\": 0.5,\n        \"max_active_per_player\": 4,\n        \"placement_cooldown_s\": 4,\n        \"min_from_spawn\": 240,\n        \"min_from_core\": 160,\n        \"min_spacing\": 80\n      },\n      \"placement\": \"path\",\n      \"uses_tower_slot\": false,\n      \"damage_by_level\": [\n        100,\n        170,\n        260\n      ],\n      \"tier_costs\": [\n        20,\n        30,\n        45\n      ]\n    }\n  },\n  \"limits\": {\n    \"max_wave_count\": 50,\n    \"max_towers_per_player\": 60\n  }\n}\n";
   function MOCK_SERVER(require, process, __dirname, console) {
 // Core Siege MOCK authoritative server (prototype only; the real backend lives in ../../server).
 // Implements the draft protocol in ../PROTOCOL.md. Reads the same stats file as the client.
@@ -179,6 +201,19 @@ function distToAnyPath(x, y) {
   return m;
 }
 
+// nearest point on any path: lateral distance, distance along the path from its start, path length
+function nearestPathPoint(x, y) {
+  let best = { lat: Infinity, along: 0, len: 0 };
+  for (const p of PATHS) for (let i = 1; i < p.pts.length; i++) {
+    const a = p.pts[i - 1], b = p.pts[i];
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2)) : 0;
+    const lat = Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy));
+    if (lat < best.lat) best = { lat, along: p.cum[i - 1] + t * (p.cum[i] - p.cum[i - 1]), len: p.len };
+  }
+  return best;
+}
+
 // ---------- state ----------
 let nextId = 1;
 const players = new Map(); // id -> player
@@ -186,6 +221,7 @@ const units = new Map();   // id -> unit
 const towers = new Map();  // id -> tower
 let towersVersion = 0;
 let spawnQueue = [];       // {at, type, pathIdx, owner}
+let pendingShells = [];    // mortar shells in flight: {at, x, y, dmg, splash, tid, owner}
 let tick = 0;
 const startMs = Date.now();
 const now = () => Date.now() - startMs; // server time (ms since server start)
@@ -198,8 +234,9 @@ function newRound(id) {
   round = { id, start: now(), duration: ROUND_SEC * 1000, coreHp: CORE_HP, coreMax: CORE_HP, over: false, winner: null, resetAt: 0 };
   units.clear(); spawnQueue = [];
   for (const t of [...towers.values()]) if (t.owner !== 0) towers.delete(t.id);
+  pendingShells = [];
   towersVersion++;
-  for (const p of players.values()) p.gold = p.role === 'defender' ? ECO.defender_start_gold : p.role === 'attacker' ? ECO.attacker_start_gold : 0, p.towerCount = 0;
+  for (const p of players.values()) p.gold = p.role === 'defender' ? ECO.defender_start_gold : p.role === 'attacker' ? ECO.attacker_start_gold : 0, p.towerCount = 0, p.mines = 0, p.mineCd = 0;
 }
 newRound(1);
 
@@ -237,6 +274,10 @@ function towerStats(t) {
   return {
     range: d.range + (d.range_add_per_level || 0) * L, damage: dmg, rate: d.fire_rate, splash: d.splash || 0,
     targets: d.targets || ['ground', 'air'], pierce: !!fx.armor_pierce, slow: sl, slowMs: (fx.slow_duration_s || 0) * 1000,
+    jumps: fx.chain_jumps_by_level ? fx.chain_jumps_by_level[Math.min(L, fx.chain_jumps_by_level.length - 1)] : 0,
+    falloff: fx.chain_falloff || 0, chainRange: fx.chain_range || 0, minRange: fx.min_range || 0,
+    buff: fx.buff_frac_by_level ? fx.buff_frac_by_level[Math.min(L, fx.buff_frac_by_level.length - 1)] : 0,
+    buffR: fx.buff_radius_by_level ? fx.buff_radius_by_level[Math.min(L, fx.buff_radius_by_level.length - 1)] : 0,
   };
 }
 const layerOf = (u) => S.units[u.type].layer || 'ground';
@@ -252,13 +293,30 @@ function handleIntent(p, m) {
       const d = S.towers[m.tower_type]; if (!d) return fail('bad_tower_type');
       const x = +m.x, y = +m.y;
       if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > MAP.width || y > MAP.height) return fail('out_of_bounds');
-      if (Math.hypot(x - MAP.core.x, y - MAP.core.y) < MAP.core.radius + 40) return fail('too_close_to_core');
-      if (distToAnyPath(x, y) < MAP.tower_min_dist_from_path) return fail('on_path');
-      for (const t of towers.values()) if (Math.hypot(t.x - x, t.y - y) < MAP.tower_min_spacing) return fail('too_close_to_tower');
-      if (p.towerCount >= S.limits.max_towers_per_player) return fail('tower_limit');
-      if (p.gold < d.cost) return fail('not_enough_gold');
-      p.gold -= d.cost; p.towerCount++;
-      const t = { id: nextId++, type: m.tower_type, x: Math.round(x), y: Math.round(y), level: 1, owner: p.id, cd: 0 };
+      const fx = d.effects || {};
+      let cost = d.cost, level = 1;
+      if (d.placement === 'path') {
+        // Mine: single-use trap ON the path (not a tower slot); tier chosen at purchase (optional `tier` 1..3, default 1)
+        const np = nearestPathPoint(x, y);
+        if (np.lat > 30) return fail('not_on_path');
+        if (np.along < fx.min_from_spawn) return fail('too_close_to_spawn');
+        if (Math.hypot(x - MAP.core.x, y - MAP.core.y) < MAP.core.radius + fx.min_from_core) return fail('too_close_to_core');
+        for (const t of towers.values()) if (S.towers[t.type].placement === 'path' && Math.hypot(t.x - x, t.y - y) < fx.min_spacing) return fail('mine_tile_taken');
+        if (p.mines >= fx.max_active_per_player) return fail('mine_limit');
+        if (now() < p.mineCd) return fail('mine_cooldown');
+        level = Math.max(1, Math.min(d.max_level, parseInt(m.tier, 10) || 1));
+        cost = d.tier_costs[level - 1];
+        if (p.gold < cost) return fail('not_enough_gold');
+        p.gold -= cost; p.mines++; p.mineCd = now() + fx.placement_cooldown_s * 1000;
+      } else {
+        if (Math.hypot(x - MAP.core.x, y - MAP.core.y) < MAP.core.radius + 40) return fail('too_close_to_core');
+        if (distToAnyPath(x, y) < MAP.tower_min_dist_from_path) return fail('on_path');
+        for (const t of towers.values()) if (S.towers[t.type].placement !== 'path' && Math.hypot(t.x - x, t.y - y) < MAP.tower_min_spacing) return fail('too_close_to_tower');
+        if (p.towerCount >= S.limits.max_towers_per_player) return fail('tower_limit');
+        if (p.gold < cost) return fail('not_enough_gold');
+        p.gold -= cost; p.towerCount++;
+      }
+      const t = { id: nextId++, type: m.tower_type, x: Math.round(x), y: Math.round(y), level, owner: p.id, cd: 0 };
       towers.set(t.id, t); towersVersion++;
       return { ok: true, id: t.id };
     }
@@ -266,6 +324,7 @@ function handleIntent(p, m) {
       if (p.role !== 'defender') return fail('not_defender');
       const t = towers.get(+m.tower_id); if (!t) return fail('no_such_tower');
       const d = S.towers[t.type];
+      if (d.placement === 'path') return fail('not_upgradable');
       if (t.level >= d.max_level) return fail('max_level');
       const cost = d.upgrade_cost[t.level - 1];
       if (p.gold < cost) return fail('not_enough_gold');
@@ -336,6 +395,17 @@ function query(x, y, r, fn) {
   }
 }
 
+// Apply damage (armor unless pierce) and pay the tower owner's kill bounty.
+function hurt(u, dmg, pierce, ownerId) {
+  if (u.hp <= 0) return;
+  u.hp -= dmg * (pierce ? 1 : 1 - armorOf(u));
+  if (u.hp <= 0) {
+    units.delete(u.id);
+    const owner = players.get(ownerId);
+    if (owner && owner.role === 'defender') owner.gold += S.units[u.type].cost * ECO.defender_kill_bounty_ratio;
+  }
+}
+
 let shots = [];
 function step(dt) {
   const t = now();
@@ -376,28 +446,90 @@ function step(dt) {
   // towers
   rebuildGrid();
   shots = [];
+  // mortar shells landing
+  if (pendingShells.length) {
+    const rest = [];
+    for (const sh of pendingShells) {
+      if (sh.at > t) { rest.push(sh); continue; }
+      const victims = [];
+      query(sh.x, sh.y, sh.splash, (u) => { if (layerOf(u) === 'ground') victims.push(u); });
+      for (const u of victims) hurt(u, sh.dmg, false, sh.owner);
+    }
+    pendingShells = rest;
+  }
+  // beacon auras: strongest buff in radius wins (no stacking); beacons/mines are not buffed
+  const buffs = new Map();
+  for (const bc of towers.values()) {
+    const bd = S.towers[bc.type]; if (!bd.effects || !bd.effects.buff_frac_by_level) continue;
+    const bs = towerStats(bc);
+    for (const tw of towers.values()) {
+      if (tw === bc || bd.effects.buff_excludes.includes(tw.type)) continue;
+      if (Math.hypot(tw.x - bc.x, tw.y - bc.y) <= bs.buffR && bs.buff > (buffs.get(tw.id) || 0)) buffs.set(tw.id, bs.buff);
+    }
+  }
+  const toRemove = [];
   for (const tw of towers.values()) {
-    tw.cd -= dt;
+    const d = S.towers[tw.type];
+    if (d.placement === 'path') { // mine: first ground enemy in the trigger radius sets it off
+      const st = towerStats(tw);
+      let first = null;
+      query(tw.x, tw.y, d.range, (u) => { if (u.hp > 0 && layerOf(u) === 'ground' && (!first || u.dist > first.dist)) first = u; });
+      if (!first) continue;
+      const victims = []; query(first.x, first.y, st.splash, (u) => { if (layerOf(u) === 'ground') victims.push(u); });
+      hurt(first, st.damage, false, tw.owner);
+      for (const u of victims) if (u !== first) hurt(u, st.damage * d.effects.splash_frac, false, tw.owner);
+      toRemove.push(tw);
+      continue;
+    }
+    if (!(d.fire_rate > 0)) continue; // beacon
+    tw.cd -= dt * (1 + (buffs.get(tw.id) || 0));
     if (tw.cd > 0) continue;
     const st = towerStats(tw);
+    const can = (u) => u.hp > 0 && st.targets.includes(layerOf(u));
     let best = null;
-    query(tw.x, tw.y, st.range, (u) => { if (u.hp > 0 && st.targets.includes(layerOf(u)) && (!best || u.dist > best.dist)) best = u; });
+    if (d.targeting === 'highest_density') { // mortar: biggest clump outside the dead zone
+      const cand = []; query(tw.x, tw.y, st.range, (u) => { if (can(u) && Math.hypot(u.x - tw.x, u.y - tw.y) >= st.minRange) cand.push(u); });
+      let bestN = -1;
+      for (const u of cand.slice(0, 80)) {
+        let n = 0; for (const v of cand) if (Math.hypot(v.x - u.x, v.y - u.y) <= st.splash) n++;
+        if (n > bestN || (n === bestN && u.dist > best.dist)) { bestN = n; best = u; }
+      }
+    } else query(tw.x, tw.y, st.range, (u) => { if (can(u) && (!best || u.dist > best.dist)) best = u; });
     if (!best) continue;
     tw.cd = 1 / st.rate;
+    if (d.effects && d.effects.lobbed) { // shell flies 0.7 s and lands where the target is expected to be
+      const lead = Math.min(best.dist + best.speed * (best.slowUntil > t ? 1 - best.slow : 1) * 0.7, PATHS[best.pathIdx].len);
+      const lp = {}; posOnPath(PATHS[best.pathIdx], lead, lp);
+      shots.push([tw.id, Math.round(lp.x), Math.round(lp.y)]);
+      pendingShells.push({ at: t + 700, x: lp.x, y: lp.y, dmg: st.damage, splash: st.splash, owner: tw.owner });
+      continue;
+    }
+    if (st.jumps > 0) { // tesla: primary + chained jumps, damage falls off per jump
+      const row = [tw.id, Math.round(best.x), Math.round(best.y)];
+      const hit = new Set([best.id]);
+      hurt(best, st.damage, st.pierce, tw.owner);
+      let last = best;
+      for (let j = 1; j <= st.jumps; j++) {
+        let nxt = null, nd = Infinity;
+        query(last.x, last.y, st.chainRange, (u) => { if (can(u) && !hit.has(u.id)) { const dd = Math.hypot(u.x - last.x, u.y - last.y); if (dd < nd) { nd = dd; nxt = u; } } });
+        if (!nxt) break;
+        hit.add(nxt.id); row.push(Math.round(nxt.x), Math.round(nxt.y));
+        hurt(nxt, st.damage * Math.pow(1 - st.falloff, j), st.pierce, tw.owner);
+        last = nxt;
+      }
+      shots.push(row);
+      continue;
+    }
     shots.push([tw.id, Math.round(best.x), Math.round(best.y)]);
     const victims = [];
     if (st.splash > 0) query(best.x, best.y, st.splash, (u) => { if (st.targets.includes(layerOf(u))) victims.push(u); }); else victims.push(best);
     for (const u of victims) {
       if (u.hp <= 0) continue;
-      u.hp -= st.damage * (st.pierce ? 1 : 1 - armorOf(u));
-      if (st.slow > 0 && !(u.slowUntil > t && u.slow > st.slow)) { u.slow = st.slow; u.slowUntil = t + st.slowMs; }
-      if (u.hp <= 0) {
-        units.delete(u.id);
-        const owner = players.get(tw.owner);
-        if (owner && owner.role === 'defender') owner.gold += S.units[u.type].cost * ECO.defender_kill_bounty_ratio;
-      }
+      hurt(u, st.damage, st.pierce, tw.owner);
+      if (st.slow > 0 && u.hp > 0 && !(u.slowUntil > t && u.slow > st.slow)) { u.slow = st.slow; u.slowUntil = t + st.slowMs; }
     }
   }
+  for (const mn of toRemove) { towers.delete(mn.id); const ow = players.get(mn.owner); if (ow) ow.mines = Math.max(0, ow.mines - 1); towersVersion++; }
   // round end
   if (round.coreHp <= 0) endRound('attackers');
   else if (t - round.start >= round.duration) endRound('defenders');
@@ -453,7 +585,7 @@ const httpServer = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server: httpServer, maxPayload: 64 * 1024 });
 
 wss.on('connection', (ws, req) => {
-  const p = { id: nextId++, ws, name: 'player', role: 'spectator', gold: 0, towerCount: 0, view: null, helloed: false, towersVersion: -1, skipped: 0 };
+  const p = { id: nextId++, ws, name: 'player', role: 'spectator', gold: 0, towerCount: 0, mines: 0, mineCd: 0, view: null, helloed: false, towersVersion: -1, skipped: 0 };
   players.set(p.id, p);
   ws.on('message', (data) => {
     let m; try { m = JSON.parse(data); } catch { return send(ws, { t: 'error', code: 'bad_json' }); }
