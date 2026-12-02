@@ -110,13 +110,13 @@
         } else {
           var p = stats.map.paths[Math.floor(Math.random() * stats.map.paths.length)].points;
           var pt = p[1 + Math.floor(Math.random() * (p.length - 2))];
-          ws.send(JSON.stringify({ t: 'intent', seq: ++seq, kind: 'place_tower', tower_type: Object.keys(stats.towers)[Math.floor(Math.random() * 2)], x: pt[0] + (Math.random() * 400 - 200), y: pt[1] + (Math.random() * 400 - 200) }));
+          ws.send(JSON.stringify({ t: 'intent', seq: ++seq, kind: 'place_tower', tower_type: Object.keys(stats.towers)[Math.floor(Math.random() * Object.keys(stats.towers).length)], x: pt[0] + (Math.random() * 400 - 200), y: pt[1] + (Math.random() * 400 - 200) }));
         }
       }, 1500 + i * 137);
     })(i);
   }
 
-  var STATS_JSON = "{\n  \"_comment\": \"PLACEHOLDER stats for Core Siege milestone 1. Design owns the real file (schema TBD). Client and mock server both load this; repoint via client/data/config.json 'stats_path' or mock-server env STATS_FILE.\",\n  \"schema_version\": 0,\n  \"stats_version\": \"placeholder-0.1\",\n  \"round\": {\n    \"duration_sec\": 86400,\n    \"core_hp\": 1000000000\n  },\n  \"balance\": {\n    \"damage_norm_reference_attackers\": 5,\n    \"damage_norm_window_sec\": 60,\n    \"damage_mult_min\": 0.25,\n    \"damage_mult_max\": 4.0,\n    \"underdog_bonus_max\": 1.5,\n    \"underdog_applies_to\": \"income\"\n  },\n  \"economy\": {\n    \"defender_start_gold\": 400,\n    \"attacker_start_gold\": 300,\n    \"defender_income_per_sec\": 12,\n    \"attacker_income_per_sec\": 20,\n    \"defender_kill_bounty_ratio\": 0.2\n  },\n  \"map\": {\n    \"width\": 4096,\n    \"height\": 4096,\n    \"core\": { \"x\": 2048, \"y\": 2048, \"radius\": 110 },\n    \"tower_min_dist_from_path\": 48,\n    \"tower_min_spacing\": 56,\n    \"paths\": [\n      { \"id\": \"north\", \"points\": [[2048, 0], [1700, 500], [2300, 1000], [1900, 1500], [2048, 1938]] },\n      { \"id\": \"east\",  \"points\": [[4096, 2048], [3600, 1700], [3100, 2300], [2600, 1950], [2158, 2048]] },\n      { \"id\": \"south\", \"points\": [[2048, 4096], [2400, 3600], [1800, 3100], [2200, 2600], [2048, 2158]] },\n      { \"id\": \"west\",  \"points\": [[0, 2048], [500, 2400], [1000, 1800], [1500, 2200], [1938, 2048]] }\n    ]\n  },\n  \"units\": {\n    \"grunt\":  { \"name\": \"Grunt\",  \"hp\": 120, \"speed\": 70,  \"core_damage\": 1000,  \"cost\": 4,  \"size\": 14, \"color\": \"#e0564a\" },\n    \"runner\": { \"name\": \"Runner\", \"hp\": 60,  \"speed\": 140, \"core_damage\": 500,   \"cost\": 3,  \"size\": 10, \"color\": \"#f2c14e\" },\n    \"brute\":  { \"name\": \"Brute\",  \"hp\": 900, \"speed\": 40,  \"core_damage\": 8000,  \"cost\": 25, \"size\": 22, \"color\": \"#9b59b6\" }\n  },\n  \"towers\": {\n    \"arrow\":  { \"name\": \"Arrow\",  \"cost\": 60,  \"range\": 240, \"damage\": 22, \"fire_rate\": 2.0, \"splash\": 0,  \"size\": 26, \"color\": \"#4aa3e0\",\n                \"max_level\": 5, \"upgrade_cost\": [50, 90, 160, 280], \"damage_mult_per_level\": 1.5, \"range_add_per_level\": 15 },\n    \"cannon\": { \"name\": \"Cannon\", \"cost\": 120, \"range\": 200, \"damage\": 60, \"fire_rate\": 0.6, \"splash\": 70, \"size\": 32, \"color\": \"#4ae08a\",\n                \"max_level\": 5, \"upgrade_cost\": [100, 180, 320, 560], \"damage_mult_per_level\": 1.6, \"range_add_per_level\": 10 }\n  },\n  \"limits\": {\n    \"max_wave_count\": 50,\n    \"max_towers_per_player\": 60\n  }\n}\n";
+  var STATS_JSON = "{\n  \"_comment\": \"PLACEHOLDER stats for the Corepact mock. Towers (+ drone/ram units) are GENERATED from shared/pve_balance.json by tools/gen_mock_stats.py (see its header for the tile->px / cost / hp conversion). Client and mock server both load this; repoint via client/data/config.json 'stats_path' or mock-server env STATS_FILE.\",\n  \"schema_version\": 0,\n  \"stats_version\": \"placeholder-0.2-5towers\",\n  \"round\": {\n    \"duration_sec\": 86400,\n    \"core_hp\": 1000000000\n  },\n  \"balance\": {\n    \"damage_norm_reference_attackers\": 5,\n    \"damage_norm_window_sec\": 60,\n    \"damage_mult_min\": 0.25,\n    \"damage_mult_max\": 4.0,\n    \"underdog_bonus_max\": 1.5,\n    \"underdog_applies_to\": \"income\"\n  },\n  \"economy\": {\n    \"defender_start_gold\": 400,\n    \"attacker_start_gold\": 300,\n    \"defender_income_per_sec\": 12,\n    \"attacker_income_per_sec\": 20,\n    \"defender_kill_bounty_ratio\": 0.2\n  },\n  \"map\": {\n    \"width\": 4096,\n    \"height\": 4096,\n    \"core\": {\n      \"x\": 2048,\n      \"y\": 2048,\n      \"radius\": 110\n    },\n    \"tower_min_dist_from_path\": 48,\n    \"tower_min_spacing\": 56,\n    \"paths\": [\n      {\n        \"id\": \"north\",\n        \"points\": [\n          [\n            2048,\n            0\n          ],\n          [\n            1700,\n            500\n          ],\n          [\n            2300,\n            1000\n          ],\n          [\n            1900,\n            1500\n          ],\n          [\n            2048,\n            1938\n          ]\n        ]\n      },\n      {\n        \"id\": \"east\",\n        \"points\": [\n          [\n            4096,\n            2048\n          ],\n          [\n            3600,\n            1700\n          ],\n          [\n            3100,\n            2300\n          ],\n          [\n            2600,\n            1950\n          ],\n          [\n            2158,\n            2048\n          ]\n        ]\n      },\n      {\n        \"id\": \"south\",\n        \"points\": [\n          [\n            2048,\n            4096\n          ],\n          [\n            2400,\n            3600\n          ],\n          [\n            1800,\n            3100\n          ],\n          [\n            2200,\n            2600\n          ],\n          [\n            2048,\n            2158\n          ]\n        ]\n      },\n      {\n        \"id\": \"west\",\n        \"points\": [\n          [\n            0,\n            2048\n          ],\n          [\n            500,\n            2400\n          ],\n          [\n            1000,\n            1800\n          ],\n          [\n            1500,\n            2200\n          ],\n          [\n            1938,\n            2048\n          ]\n        ]\n      }\n    ]\n  },\n  \"units\": {\n    \"grunt\": {\n      \"name\": \"Grunt\",\n      \"hp\": 120,\n      \"speed\": 70,\n      \"core_damage\": 1000,\n      \"cost\": 4,\n      \"size\": 14,\n      \"color\": \"#e0564a\",\n      \"layer\": \"ground\",\n      \"armor\": 0.0\n    },\n    \"runner\": {\n      \"name\": \"Runner\",\n      \"hp\": 60,\n      \"speed\": 140,\n      \"core_damage\": 500,\n      \"cost\": 3,\n      \"size\": 10,\n      \"color\": \"#f2c14e\",\n      \"layer\": \"ground\",\n      \"armor\": 0.0\n    },\n    \"brute\": {\n      \"name\": \"Brute\",\n      \"hp\": 900,\n      \"speed\": 40,\n      \"core_damage\": 8000,\n      \"cost\": 25,\n      \"size\": 22,\n      \"color\": \"#9b59b6\",\n      \"layer\": \"ground\",\n      \"armor\": 0.3\n    },\n    \"drone\": {\n      \"name\": \"Drone\",\n      \"hp\": 180,\n      \"speed\": 112,\n      \"core_damage\": 1500,\n      \"cost\": 8,\n      \"size\": 12,\n      \"color\": \"#5ad1e8\",\n      \"layer\": \"air\",\n      \"armor\": 0.0\n    },\n    \"ram\": {\n      \"name\": \"Siege Ram\",\n      \"hp\": 480,\n      \"speed\": 56,\n      \"core_damage\": 20000,\n      \"cost\": 20,\n      \"size\": 24,\n      \"color\": \"#e88a3a\",\n      \"layer\": \"ground\",\n      \"armor\": 0.2\n    }\n  },\n  \"towers\": {\n    \"gatling\": {\n      \"name\": \"Gatling\",\n      \"cost\": 62,\n      \"range\": 240,\n      \"range_add_per_level\": 0,\n      \"damage\": 10.0,\n      \"damage_by_level\": [\n        10.0,\n        25.0,\n        50.0\n      ],\n      \"fire_rate\": 4.0,\n      \"splash\": 0,\n      \"size\": 26,\n      \"color\": \"#ffc93d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        112,\n        200\n      ],\n      \"targets\": [\n        \"ground\",\n        \"air\"\n      ],\n      \"effects\": {}\n    },\n    \"cannon\": {\n      \"name\": \"Cannon\",\n      \"cost\": 75,\n      \"range\": 280,\n      \"range_add_per_level\": 0,\n      \"damage\": 37.5,\n      \"damage_by_level\": [\n        37.5,\n        93.75,\n        200.0\n      ],\n      \"fire_rate\": 0.8,\n      \"splash\": 96,\n      \"size\": 30,\n      \"color\": \"#ff7a3d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        125,\n        175\n      ],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"effects\": {\n        \"splash\": 96\n      }\n    },\n    \"frost\": {\n      \"name\": \"Frost Coil\",\n      \"cost\": 50,\n      \"range\": 200,\n      \"range_add_per_level\": 0,\n      \"damage\": 10.0,\n      \"damage_by_level\": [\n        10.0,\n        25.0,\n        50.0\n      ],\n      \"fire_rate\": 1.0,\n      \"splash\": 0,\n      \"size\": 26,\n      \"color\": \"#7be8ff\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        100,\n        225\n      ],\n      \"targets\": [\n        \"ground\",\n        \"air\"\n      ],\n      \"effects\": {\n        \"slow_frac_by_level\": [\n          0.3,\n          0.4,\n          0.5\n        ],\n        \"slow_duration_s\": 2.0\n      }\n    },\n    \"rail\": {\n      \"name\": \"Railgun\",\n      \"cost\": 88,\n      \"range\": 480,\n      \"range_add_per_level\": 0,\n      \"damage\": 180.0,\n      \"damage_by_level\": [\n        180.0,\n        440.0,\n        840.0\n      ],\n      \"fire_rate\": 0.25,\n      \"splash\": 0,\n      \"size\": 28,\n      \"color\": \"#ff3d9a\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        125,\n        162\n      ],\n      \"targets\": [\n        \"ground\"\n      ],\n      \"effects\": {\n        \"armor_pierce\": true\n      }\n    },\n    \"flak\": {\n      \"name\": \"Flak\",\n      \"cost\": 62,\n      \"range\": 320,\n      \"range_add_per_level\": 0,\n      \"damage\": 30.0,\n      \"damage_by_level\": [\n        30.0,\n        70.0,\n        130.0\n      ],\n      \"fire_rate\": 2.0,\n      \"splash\": 64,\n      \"size\": 28,\n      \"color\": \"#a6ff3d\",\n      \"max_level\": 3,\n      \"upgrade_cost\": [\n        112,\n        200\n      ],\n      \"targets\": [\n        \"air\"\n      ],\n      \"effects\": {\n        \"splash\": 64\n      }\n    }\n  },\n  \"limits\": {\n    \"max_wave_count\": 50,\n    \"max_towers_per_player\": 60\n  }\n}\n";
   function MOCK_SERVER(require, process, __dirname, console) {
 // Core Siege MOCK authoritative server (prototype only; the real backend lives in ../../server).
 // Implements the draft protocol in ../PROTOCOL.md. Reads the same stats file as the client.
@@ -228,14 +228,19 @@ function updateBalance() {
   balance = { core_damage_mult: +mult.toFixed(3), underdog_side: side, underdog_bonus: +bonus.toFixed(3), rolling_attackers: +avg.toFixed(2) };
 }
 
+// Tower stats at a level. Per-level tables (Design tiers: `damage_by_level`, `effects.slow_frac_by_level`) win over the
+// legacy placeholder multipliers. `targets` = unit layers the tower can hit; `pierce` ignores armor; `slow` slows the target.
 function towerStats(t) {
-  const d = S.towers[t.type];
+  const d = S.towers[t.type], L = t.level - 1, fx = d.effects || {};
+  const dmg = d.damage_by_level ? d.damage_by_level[Math.min(L, d.damage_by_level.length - 1)] : d.damage * Math.pow(d.damage_mult_per_level || 1, L);
+  const sl = fx.slow_frac_by_level ? fx.slow_frac_by_level[Math.min(L, fx.slow_frac_by_level.length - 1)] : 0;
   return {
-    range: d.range + d.range_add_per_level * (t.level - 1),
-    damage: d.damage * Math.pow(d.damage_mult_per_level, t.level - 1),
-    rate: d.fire_rate, splash: d.splash,
+    range: d.range + (d.range_add_per_level || 0) * L, damage: dmg, rate: d.fire_rate, splash: d.splash || 0,
+    targets: d.targets || ['ground', 'air'], pierce: !!fx.armor_pierce, slow: sl, slowMs: (fx.slow_duration_s || 0) * 1000,
   };
 }
+const layerOf = (u) => S.units[u.type].layer || 'ground';
+const armorOf = (u) => S.units[u.type].armor || 0;
 
 // ---------- intents ----------
 function handleIntent(p, m) {
@@ -285,7 +290,7 @@ function handleIntent(p, m) {
 
 function spawnUnit(type, pathIdx, owner, dist = 0) {
   const d = S.units[type];
-  const u = { id: nextId++, type, ti: UNIT_TYPES.indexOf(type), pathIdx, dist, hp: d.hp, max: d.hp, speed: d.speed * (0.9 + Math.random() * 0.2), owner, x: 0, y: 0 };
+  const u = { id: nextId++, type, ti: UNIT_TYPES.indexOf(type), pathIdx, dist, hp: d.hp, max: d.hp, speed: d.speed * (0.9 + Math.random() * 0.2), owner, x: 0, y: 0, slow: 0, slowUntil: 0 };
   posOnPath(PATHS[pathIdx], dist, u);
   units.set(u.id, u);
   return u;
@@ -360,7 +365,7 @@ function step(dt) {
   // movement + core damage
   for (const u of units.values()) {
     const p = PATHS[u.pathIdx];
-    u.dist += u.speed * dt;
+    u.dist += u.speed * (u.slowUntil > t ? 1 - u.slow : 1) * dt;
     if (u.dist >= p.len) {
       round.coreHp -= S.units[u.type].core_damage * balance.core_damage_mult;
       units.delete(u.id);
@@ -376,15 +381,16 @@ function step(dt) {
     if (tw.cd > 0) continue;
     const st = towerStats(tw);
     let best = null;
-    query(tw.x, tw.y, st.range, (u) => { if (u.hp > 0 && (!best || u.dist > best.dist)) best = u; });
+    query(tw.x, tw.y, st.range, (u) => { if (u.hp > 0 && st.targets.includes(layerOf(u)) && (!best || u.dist > best.dist)) best = u; });
     if (!best) continue;
     tw.cd = 1 / st.rate;
     shots.push([tw.id, Math.round(best.x), Math.round(best.y)]);
     const victims = [];
-    if (st.splash > 0) query(best.x, best.y, st.splash, (u) => victims.push(u)); else victims.push(best);
+    if (st.splash > 0) query(best.x, best.y, st.splash, (u) => { if (st.targets.includes(layerOf(u))) victims.push(u); }); else victims.push(best);
     for (const u of victims) {
       if (u.hp <= 0) continue;
-      u.hp -= st.damage;
+      u.hp -= st.damage * (st.pierce ? 1 : 1 - armorOf(u));
+      if (st.slow > 0 && !(u.slowUntil > t && u.slow > st.slow)) { u.slow = st.slow; u.slowUntil = t + st.slowMs; }
       if (u.hp <= 0) {
         units.delete(u.id);
         const owner = players.get(tw.owner);
