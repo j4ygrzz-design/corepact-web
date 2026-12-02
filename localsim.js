@@ -129,7 +129,7 @@
         if (!stats || ws.readyState !== 1) return;
         if (role === 'attacker') {
           var ut = Object.keys(stats.units), paths = stats.map.paths;
-          ws.send(JSON.stringify({ t: 'intent', seq: ++seq, kind: 'send_wave', unit_type: ut[Math.floor(Math.random() * ut.length)], path_id: paths[Math.floor(Math.random() * paths.length)].id, count: 5 }));
+          ws.send(JSON.stringify({ t: 'intent', seq: ++seq, kind: 'send_wave', unit_type: ut[Math.floor(Math.random() * ut.length)], path_id: paths[Math.floor(Math.random() * paths.length)].id, count: 3 })); // balance fix: was 5 (solo waves overwhelmed a passive player)
         } else {
           var it = botDefenderIntent(stats, st), o = Object.assign({ t: 'intent', seq: ++seq }, it); delete o._mine; pend[seq] = it;
           ws.send(JSON.stringify(o));
